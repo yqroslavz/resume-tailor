@@ -1,15 +1,8 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { useSyncExternalStore } from "react";
 
-export type Provider = "anthropic" | "openai";
+export type Provider = "anthropic" | "openai" | "google";
 
 export type Settings = {
   apiKeys: Record<Provider, string>;
@@ -27,10 +20,15 @@ export const MODEL_OPTIONS: Record<Provider, { value: string; label: string }[]>
     { value: "gpt-4o-mini", label: "GPT-4o mini (recommended)" },
     { value: "gpt-4o", label: "GPT-4o" },
   ],
+  google: [
+    { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (free tier, recommended)" },
+    { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (best quality)" },
+    { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash (fast)" },
+  ],
 };
 
 const DEFAULT_SETTINGS: Settings = {
-  apiKeys: { anthropic: "", openai: "" },
+  apiKeys: { anthropic: "", openai: "", google: "" },
   provider: "anthropic",
   model: MODEL_OPTIONS.anthropic[0].value,
 };
@@ -50,6 +48,7 @@ function migrate(raw: LegacySettings): Settings {
   const apiKeys: Record<Provider, string> = {
     anthropic: raw.apiKeys?.anthropic ?? "",
     openai: raw.apiKeys?.openai ?? "",
+    google: raw.apiKeys?.google ?? "",
   };
   if (raw.apiKey && !apiKeys[provider]) {
     apiKeys[provider] = raw.apiKey;
@@ -57,58 +56,81 @@ function migrate(raw: LegacySettings): Settings {
   return { apiKeys, provider, model };
 }
 
-function readFromStorage(): Settings | null {
-  if (typeof window === "undefined") return null;
+function loadFromStorage(): Settings {
+  if (typeof window === "undefined") return DEFAULT_SETTINGS;
   const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
+  if (!raw) return DEFAULT_SETTINGS;
   try {
     return migrate(JSON.parse(raw) as LegacySettings);
   } catch {
-    return null;
+    return DEFAULT_SETTINGS;
   }
 }
 
-type SettingsContextValue = {
-  settings: Settings;
-  update: (patch: Partial<Settings>) => void;
-  hydrated: boolean;
+type StoreSnapshot = { settings: Settings; hydrated: boolean };
+
+const INITIAL_SNAPSHOT: StoreSnapshot = {
+  settings: DEFAULT_SETTINGS,
+  hydrated: false,
 };
 
-const SettingsContext = createContext<SettingsContextValue | null>(null);
+let snapshot: StoreSnapshot = INITIAL_SNAPSHOT;
+const listeners = new Set<() => void>();
 
-export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    const stored = readFromStorage();
-    if (stored) setSettings(stored);
-    setHydrated(true);
-  }, []);
-
-  const update = useCallback((patch: Partial<Settings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      }
-      return next;
-    });
-  }, []);
-
-  return (
-    <SettingsContext.Provider value={{ settings, update, hydrated }}>
-      {children}
-    </SettingsContext.Provider>
-  );
+function emit() {
+  listeners.forEach((l) => l());
 }
 
-export function useSettings(): SettingsContextValue {
-  const ctx = useContext(SettingsContext);
-  if (!ctx) {
-    throw new Error("useSettings must be used inside <SettingsProvider>");
+function getSnapshot(): StoreSnapshot {
+  return snapshot;
+}
+
+function getServerSnapshot(): StoreSnapshot {
+  return INITIAL_SNAPSHOT;
+}
+
+function subscribe(callback: () => void): () => void {
+  if (!snapshot.hydrated) {
+    snapshot = { settings: loadFromStorage(), hydrated: true };
   }
-  return ctx;
+  listeners.add(callback);
+
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) {
+      snapshot = { settings: loadFromStorage(), hydrated: true };
+      emit();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+
+  return () => {
+    listeners.delete(callback);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function updateSettings(patch: Partial<Settings>): void {
+  const next = { ...snapshot.settings, ...patch };
+  snapshot = { settings: next, hydrated: true };
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  }
+  emit();
+}
+
+type UseSettingsReturn = {
+  settings: Settings;
+  hydrated: boolean;
+  update: (patch: Partial<Settings>) => void;
+};
+
+export function useSettings(): UseSettingsReturn {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return {
+    settings: state.settings,
+    hydrated: state.hydrated,
+    update: updateSettings,
+  };
 }
 
 export function getActiveKey(settings: Settings): string {

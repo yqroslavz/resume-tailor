@@ -3,6 +3,7 @@ import { z } from "zod";
 import { streamObject } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 
 import { SYSTEM_PROMPT } from "@/lib/prompts/system";
 import { buildUserPrompt } from "@/lib/prompts/user";
@@ -15,7 +16,7 @@ const requestSchema = z.object({
   cv: z.string().min(20).max(50_000),
   jd: z.string().min(20).max(20_000),
   apiKey: z.string().min(10),
-  provider: z.enum(["anthropic", "openai"]),
+  provider: z.enum(["anthropic", "openai", "google"]),
   model: z.string().min(3),
 });
 
@@ -51,7 +52,9 @@ export async function POST(req: Request) {
   const model =
     provider === "anthropic"
       ? createAnthropic({ apiKey })(modelId)
-      : createOpenAI({ apiKey })(modelId);
+      : provider === "openai"
+        ? createOpenAI({ apiKey })(modelId)
+        : createGoogleGenerativeAI({ apiKey })(modelId);
 
   const result = streamObject({
     model,

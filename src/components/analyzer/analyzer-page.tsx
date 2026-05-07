@@ -12,6 +12,7 @@ import { getActiveKey, useSettings } from "@/lib/use-settings";
 
 import { Header } from "./header";
 import { HeroSection } from "./hero-section";
+import { PdfUploadButton } from "./pdf-upload-button";
 import { ResultPanel } from "./result-panel";
 import { SiteFooter } from "./site-footer";
 
@@ -91,10 +92,13 @@ export function AnalyzerPage() {
         <HeroSection />
         <div className="grid gap-6 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="cv">CV / Resume</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="cv">CV / Resume</Label>
+              <PdfUploadButton onText={setCv} disabled={isLoading} />
+            </div>
             <Textarea
               id="cv"
-              placeholder="Paste your CV here (markdown or plain text)..."
+              placeholder="Paste your CV here (markdown or plain text), or upload a PDF..."
               value={cv}
               onChange={(e) => setCv(e.target.value)}
               disabled={isLoading}

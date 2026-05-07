@@ -4,7 +4,6 @@ import { Toaster } from "sonner";
 
 import { ThemeProvider } from "@/components/theme-provider";
 import { SITE } from "@/lib/site";
-import { SettingsProvider } from "@/lib/use-settings";
 
 import "./globals.css";
 
@@ -55,10 +54,8 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
-          <SettingsProvider>
-            {children}
-            <Toaster richColors position="top-right" />
-          </SettingsProvider>
+          {children}
+          <Toaster richColors position="top-right" />
         </ThemeProvider>
       </body>
     </html>
