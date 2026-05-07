@@ -1,9 +1,12 @@
-# Session Summary — Resume Tailor (Days 2–8)
+# Session Summary — Resume Tailor (Days 2–10)
 
-Working tree clean. Two feature commits on top of the Day 1 scaffold:
+Working tree clean. Shipped to prod at <https://resume-tailor-yqroslavz.vercel.app>.
 
-- `e7069f0` feat: ship MVP analyzer with streaming and multi-variant cover letters
+Latest commits on `main`:
+- `0a89e52` docs: rewrite README for v0.1 ship
+- merge of `day_1` into `main` (`-X theirs --allow-unrelated-histories --no-ff`)
 - `f0b929e` feat: polish UX and add landing/explainer
+- `e7069f0` feat: ship MVP analyzer with streaming and multi-variant cover letters
 
 ---
 
@@ -11,68 +14,92 @@ Working tree clean. Two feature commits on top of the Day 1 scaffold:
 
 - Two-column layout (CV / JD textareas) with a single Analyze button.
 - Header + SettingsDialog: Anthropic/OpenAI toggle, model select, per-provider API key input with show/hide toggle.
-- `SettingsProvider` (React Context) owns one source of truth, persists to `localStorage` under `resume-tailor:settings`, runs a legacy migration from the old `apiKey: string` shape to `apiKeys: Record<Provider, string>`.
+- `SettingsProvider` (React Context) owns one source of truth, persists to `localStorage` under `resume-tailor:settings`, runs a legacy migration from the old `apiKey: string` shape to `apiKeys: Record<Provider, string>`. *(later replaced by `useSyncExternalStore` on Day 8.5.)*
 - `Toaster` (sonner) wired in the root layout.
-
-Files: `src/app/layout.tsx`, `src/app/page.tsx`, `src/components/analyzer/{analyzer-page,header,settings-dialog,result-panel}.tsx`, `src/components/ui/{input,sonner}.tsx`, `src/lib/use-settings.tsx`.
 
 ## Day 3 — Prompts + schema
 
 - `analysisSchema` (Zod): `verdict`, `verdictReasoning`, `matches[]`, `gaps[]`, `killers[]`, `coverLetters` (length exactly 2). Each field has `.describe()` so the contract reaches the LLM.
 - `SYSTEM_PROMPT` enforces five principles: anti-overclaim, evidence-based matches, honest gaps, killers downgrade the verdict, "angles not tones" for cover letters. Banned-phrase list included.
 - `buildUserPrompt({ cv, jd })` interpolates inputs and a list of cover-letter strategy archetypes.
-- `cover-letter-strategies.ts` — six archetypes (lead-with-strengths, honest-stretch, domain-match, builder-operator, specialist-depth, adjacent-transfer) passed as inspiration, not a fixed menu.
-
-Files: `src/lib/schemas.ts`, `src/lib/prompts/{system,user,cover-letter-strategies}.ts`.
+- `cover-letter-strategies.ts` — six archetypes passed as inspiration, not a fixed menu.
 
 ## Day 4 — API route
 
-- `POST /api/analyze`: validates `{cv, jd, apiKey, provider, model}` with Zod, instantiates the provider via `createAnthropic({apiKey})` / `createOpenAI({apiKey})`, calls `generateObject` with the schema. Bring-your-own-key passes through, never stored.
-- Error mapping for 401 / 429 / model-not-found / generic provider errors.
-- `runtime = "nodejs"`, `maxDuration = 60`.
-
-File: `src/app/api/analyze/route.ts` (later overwritten by Day 6 streaming).
+- `POST /api/analyze`: Zod-validated body, provider instantiation via `createAnthropic` / `createOpenAI`, `runtime = "nodejs"`, `maxDuration = 60`. Bring-your-own-key passes through, never stored. *(Overwritten by Day 6 streaming.)*
 
 ## Day 5 — Render results
 
-- `VerdictBadge` — colour-coded pill (green=Apply / yellow=Stretch / red=Skip) with emoji + label.
-- `AnalysisResult` — verdict card on top, three-column grid (Matches / Gaps / Killers) with Lucide icons and item counts via a generic `SectionCard<T>`, then a two-column grid of cover letter cards.
-- `CoverLetterCard` — Variant N label, strategy as description, body in `<pre>` with `whitespace-pre-wrap`, copy-to-clipboard with a 2-second "Copied" feedback.
-- `ResultPanel` — orchestrator: skeleton during loading, faded empty card otherwise, `AnalysisResult` once data arrives.
-- Critical bug fix: `useSettings` was called from two components, each holding its own `useState` → state divergence. Refactored to a Context provider so both consumers read the same source.
-
-Files: `src/components/analyzer/{analysis-result,verdict-badge,cover-letter-card,result-panel}.tsx`, `src/components/ui/skeleton.tsx`.
+- `VerdictBadge`, `AnalysisResult`, `CoverLetterCard` with copy-to-clipboard, `ResultPanel` orchestrator (skeleton → faded example → real result).
+- Critical bug fix: split `useState` across two components → state divergence. Refactored to Context.
 
 ## Day 6 — Streaming
 
-- Route now uses `streamObject` and returns `result.toTextStreamResponse()`. Pre-stream validation still returns JSON errors; once the stream starts, errors only log via `onError`.
-- Client uses `experimental_useObject` from `@ai-sdk/react` with the same Zod schema. **Stop** button cancels in-flight requests.
-- `DeepPartial<Analysis>` rendered progressively: verdict pill appears first, then reasoning, then matches/gaps/killers, then cover letters fill in field by field. Empty sections show "Streaming…" placeholders until they receive data.
-- `cover-letter-card` accepts `Partial<CoverLetter>`; copy button stays disabled until `body` is present.
-
-Files: `src/app/api/analyze/route.ts`, `src/components/analyzer/{analyzer-page,result-panel,analysis-result,cover-letter-card}.tsx`, `src/lib/schemas.ts`.
+- Route uses `streamObject` + `toTextStreamResponse()`. Errors after stream-start go through `onError`.
+- Client uses `experimental_useObject` with the same Zod schema; **Stop** cancels in flight.
+- `DeepPartial<Analysis>` rendered progressively; cover-letter copy stays disabled until `body` is present.
 
 ## Day 7 — Polish + edge cases
 
-- **Clear** button resets CV/JD/result; stops the stream first if one is in flight.
-- **Re-run analysis** button on the result panel after a stream completes.
-- **Cmd/Ctrl+Enter** triggers Analyze from anywhere on the page; shortcut hint shown in the button label (auto-detects Mac vs other).
-- Empty-state replaced with a faded example Analysis (real shape, `opacity-60` + linear-mask fade-out) so first-time users see what they will get.
-- Textareas scroll internally on long inputs (`max-h-[60vh]`, `resize-y`, `overflow-auto`) instead of stretching the layout.
-- Dark mode wired via `next-themes` (system preference, class strategy); `suppressHydrationWarning` on `<html>`.
-
-Files: `src/components/theme-provider.tsx` (new), `src/components/analyzer/{analyzer-page,result-panel}.tsx`, `src/app/layout.tsx`.
+- **Clear** + **Re-run** buttons. **Cmd/Ctrl+Enter** shortcut with auto-detected hint label.
+- Faded example analysis as empty state (`opacity-60` + linear-mask fade).
+- Internally-scrolling textareas (`max-h-[60vh]`, `resize-y`, `overflow-auto`).
+- Dark mode via `next-themes` (system preference, class strategy).
 
 ## Day 8 — Landing + meta
 
-- `HeroSection` above the analyzer: title, tagline, GitHub link, three feature cards (anti-overclaim / two angles not tones / bring-your-own-key).
-- `SiteFooter` at the bottom: "Built by Yaroslav Zhuravskyi" with GitHub and LinkedIn links, plus a one-line privacy note.
-- Centralised site constants (`name`, `url`, `tagline`, `author{name, github, linkedin}`) in `src/lib/site.ts`.
-- Extended `metadata` in `layout.tsx`: `openGraph`, `twitter` (`summary_large_image`), `authors`, `metadataBase` for absolute URLs.
-- Dynamic OG image (1200×630) via `src/app/opengraph-image.tsx` (Next.js convention, rendered with `ImageResponse` on the edge runtime).
-- Inline `GithubIcon` / `LinkedinIcon` SVGs (lucide v1 dropped brand icons).
+- `HeroSection`, `SiteFooter`, centralised `src/lib/site.ts`.
+- Extended `metadata` (openGraph, twitter, authors, metadataBase).
+- Dynamic OG image at `src/app/opengraph-image.tsx` (1200×630, edge runtime).
 
-Files: `src/lib/site.ts` (new), `src/components/analyzer/{hero-section,site-footer}.tsx` (new), `src/components/icons/brand-icons.tsx` (new), `src/app/{layout,opengraph-image}.tsx`.
+---
+
+## Day 8.5 — Google Gemini provider + lint cleanup *(today)*
+
+- Added **Google Gemini** as third provider (`@ai-sdk/google`), so the project has a free-tier path. Models: `gemini-2.5-flash` (default), `gemini-2.5-pro`, `gemini-2.0-flash`.
+- Extended `Provider` union, `MODEL_OPTIONS`, settings UI tab, and the route handler's provider switch.
+- **Refactored `useSettings` from React Context → `useSyncExternalStore`.** Module-level `snapshot` + listener set, `subscribe` lazily hydrates from localStorage on first mount, cross-tab sync via the `storage` event for free. Removed `SettingsProvider` from `layout.tsx`.
+- **Refactored `SettingsDialog`** — extracted form into child `SettingsForm` that mounts fresh on each open (Radix Dialog unmounts content). Removed the old useEffect-based draft sync.
+- Eliminated both pre-existing `react-hooks/set-state-in-effect` lint warnings without losing functionality (cross-tab sync, draft state on cancel).
+
+Files: `src/lib/use-settings.tsx`, `src/components/analyzer/settings-dialog.tsx`, `src/app/api/analyze/route.ts`, `src/app/layout.tsx`.
+
+## Day 8.75 — PDF upload *(today)*
+
+- **Browser-side** PDF text extraction via [`unpdf`](https://github.com/unjs/unpdf) — no server upload, no worker config.
+- `src/lib/parse-pdf.ts` — `MAX_PDF_BYTES = 5MB`, typed `PdfParseError` with codes (`too_large` / `wrong_type` / `no_text` / `parse_failed`), dynamic `import("unpdf")` so it stays out of the initial bundle.
+- `src/components/analyzer/pdf-upload-button.tsx` — hidden `<input type="file">` triggered by Button, `Loader2` spinner during parse, sonner toasts for errors, calls `onText(extracted)` on success.
+- Wired into `AnalyzerPage` next to the CV label inside `flex items-center justify-between`. Updated CV textarea placeholder.
+- Scanned (image-only) PDFs surface a clear toast: "No extractable text — this PDF may be a scan. Paste the CV manually."
+
+Files: `src/lib/parse-pdf.ts` (new), `src/components/analyzer/pdf-upload-button.tsx` (new), `src/components/analyzer/analyzer-page.tsx`.
+
+## Day 9 — Git hygiene + Vercel deploy *(today)*
+
+### Git history rewrite
+
+- Two commits on `day_1` had the EVA.AI job description text accidentally pasted into the commit editor. Fixed via reset+cherry-pick trick (non-interactive reword).
+- Old commits were authored under work email `yaroslav.zhuravskyi@mirs.com` and personal email mapped to a different GitHub account ("AllderSier" avatar) → switched to GitHub noreply `106235091+yqroslavz@users.noreply.github.com` and ran `git rebase --root --exec "git commit --amend --no-edit --reset-author"` to rewrite the entire history.
+- Force-pushed `day_1`. After the rewrite, `day_1`'s SHAs no longer matched `main`'s history → resolved via `git merge -X theirs day_1 --allow-unrelated-histories --no-ff -m "..."` (main was a strict subset of day_1's tree, so "theirs" wins safely).
+- All commits now show under `yqroslavz` avatar.
+
+### Deploy
+
+- Pushed repo to GitHub (`yqroslavz/resume-tailor`), imported on Vercel, no env vars needed (BYO-key model).
+- Initial Vercel domain was `resume-tailor-five-mocha.vercel.app` — renamed to `resume-tailor-yqroslavz.vercel.app`.
+- Caught two hard-coded URL leaks: `src/lib/site.ts` `url` field and `src/app/opengraph-image.tsx` (was hardcoding the host string). Replaced the OG hardcode with `new URL(SITE.url).host` so both stay in sync.
+
+## Day 10 — README rewrite *(today)*
+
+- Rewrote `README.md` from scratch for the v0.1 ship:
+  - Live demo + GitHub URLs (placeholders fixed).
+  - "Three providers supported" comparison table emphasising Gemini's free tier.
+  - PDF upload section explaining browser-side parsing via `unpdf`.
+  - Updated tech stack to actual shipped versions: Next.js 16, AI SDK v6, `useSyncExternalStore`, `unpdf`.
+  - Comparison table vs Teal / Rezi / Resume.io (multi-variant strategies, anti-overclaim, BYO-key, free tier, no DB, OSS).
+  - "Design decisions" callouts: streaming structured output, strategy-labeled variants, useSyncExternalStore rationale, no telemetry.
+  - Roadmap (v0.2+): tailored CV PDF export, multi-JD compare, local history with import/export, optional Ollama / LM Studio provider.
+- Committed as `0a89e52` and pushed to `main` → Vercel auto-redeployed.
 
 ---
 
@@ -81,17 +108,34 @@ Files: `src/lib/site.ts` (new), `src/components/analyzer/{hero-section,site-foot
 - Next.js 16 (App Router), React 19, TypeScript strict.
 - Tailwind 4, shadcn/ui (Radix / Nova preset).
 - Vercel AI SDK v6 — `streamObject` server-side, `experimental_useObject` client-side.
-- `@ai-sdk/anthropic`, `@ai-sdk/openai`, Zod 4.
+- `@ai-sdk/anthropic`, `@ai-sdk/openai`, **`@ai-sdk/google`**, Zod 4.
+- `unpdf` for browser PDF extraction (lazy-loaded).
+- `useSyncExternalStore` for settings — no Provider context, cross-tab sync via `storage` event.
 - `sonner` for toasts, `next-themes` for dark mode, lucide-react for icons.
-- No database, no auth, no analytics. State lives in `localStorage` only.
+- Vercel free-tier hosting, no DB, no auth, no analytics. State in `localStorage` only.
 
-## What's left (Days 9–10)
+---
 
-- **Day 9 — Deploy**: connect the GitHub repo to Vercel (or run `vercel` from CLI), verify the prod build (streaming, localStorage hydration, OG image at `/opengraph-image`), test from incognito with a fresh API key.
-- **Day 10 — README + ship**: write `README.md` with hero screenshot, what/why/how, BYO-key instructions, tech stack, demo URL. Optional 30-second GIF of the streaming flow. LinkedIn / CV update mentioning the project.
+## What's left
 
-## Known follow-ups
+### Day 10 ship items
 
-- Two pre-existing lint warnings (`react-hooks/set-state-in-effect`) in `settings-dialog.tsx` and `use-settings.tsx`. Both effects are valid synchronisation with external state (localStorage hydration, dialog→draft sync) — leave or refactor in v0.2.
-- Once a stream starts, provider auth errors (401 etc.) can no longer be mapped to a JSON response; only the generic stream error reaches the toast. Acceptable trade-off for streaming UX.
-- Manual prompt-quality testing in the playground was deferred ("к тестам позже вернемся").
+- **Hero screenshot or 30-sec GIF** of the streaming flow. User-driven (Win+G or ScreenToGif). Tip: use a slower model (Claude Opus / GPT-4o non-mini) so streaming is visible — Gemini Flash is too fast for a noticeable progressive fill.
+- **GitHub repo metadata** — Description, Website URL, Topics. `gh` CLI not installed locally; doing it via the GitHub web UI (text drafts already prepared).
+- **LinkedIn post** — first draft pending. ~150–200 words, anti-overclaim angle + BYO-key + free Gemini tier.
+- **CV update** — add a Projects bullet pointing to the live demo + GitHub.
+
+### Known UX follow-up (optional)
+
+- Streaming is technically real (`streamObject` → progressive partial JSON via `experimental_useObject`), but visually muted because:
+  1. `result-panel.tsx:16-19` gates rendering behind `if (!result) return <ResultPending />` — the "Streaming analysis…" spinner hides early partial state.
+  2. Gemini 2.5 Flash finishes so fast that the progressive fill is imperceptible.
+- To make streaming visible on any model: drop the gating spinner and render `AnalysisResult` immediately with `loading=true`, even when `object` is `null`. Skeleton headers for Verdict / Matches / Gaps / Killers fill in as fields populate. ~10 minutes of work in `result-panel.tsx` + null-guards in `analysis-result.tsx`. Decided **not to do** — nothing is broken, the GIF can use a slower model instead.
+
+### v0.2+ ideas (out of scope for now)
+
+- Tailored CV export to PDF.
+- Multi-JD comparison view.
+- Local history with localStorage + import/export (still no server DB).
+- Optional self-hosted Ollama / LM Studio provider for fully offline use.
+- Manual prompt-quality regression suite (deferred from Day 4, "к тестам позже вернемся").

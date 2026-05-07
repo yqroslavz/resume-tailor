@@ -4,7 +4,7 @@
 
 **[Live demo](https://resume-tailor-yqroslavz.vercel.app)** · **[GitHub](https://github.com/yqroslavz/resume-tailor)**
 
-<!-- TODO: hero screenshot or GIF of streaming output -->
+![Resume Tailor — input view](docs/01-input.png)
 
 ## What it does
 
@@ -16,6 +16,10 @@ Paste your CV and a job description. Get back:
 - Everything streams in as the model generates it, so you see verdict → matches → gaps → letters appear progressively
 
 CV input accepts plain text, markdown, or a PDF upload (parsed in your browser, never uploaded).
+
+![Verdict, matches, gaps, killers](docs/02-verdict.png)
+
+![Two strategy-labeled cover letter variants](docs/03-cover-letters.png)
 
 ## Why this exists
 
