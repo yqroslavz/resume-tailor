@@ -80,7 +80,7 @@ export default function OpenGraphImage() {
           }}
         >
           <div>{SITE.author.name}</div>
-          <div>resume-tailor.vercel.app</div>
+          <div>{new URL(SITE.url).host}</div>
         </div>
       </div>
     ),
